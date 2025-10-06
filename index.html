@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>When it’s 8:00 PM Monday in Brisbane</title>
+<style>
+  :root { --pad: 18px; }
+  html, body { margin:0; padding:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background:#0b0c10; color:#e6e6e6; }
+  .wrap { max-width: 820px; margin: 0 auto; padding: calc(var(--pad) * 2) var(--pad); }
+  h1 { font-size: 1.8rem; margin: 0 0 0.4rem 0; }
+  p.lead { margin-top:0; color:#cfd8dc; }
+  .card { background:#111318; border:1px solid #1f2330; border-radius:12px; padding:24px; margin-top:18px; }
+  .row { display:flex; flex-wrap:wrap; gap:16px; }
+  .box { flex:1 1 260px; background:#0f1117; border:1px solid #1c2130; border-radius:10px; padding:16px; }
+  .label { color:#9fb3c8; font-size:0.9rem; text-transform:uppercase; letter-spacing:0.06em; }
+  .big { font-size:1.5rem; margin:6px 0 2px; }
+  time { font-variant-numeric: tabular-nums; }
+  .muted { color:#9fb3c8; }
+  .btns { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+  button, a.button { appearance:none; border:1px solid #2a3246; background:#151922; color:#e6e6e6; padding:10px 14px; border-radius:8px; cursor:pointer; text-decoration:none; }
+  button:hover, a.button:hover { background:#1a2030; }
+  footer { margin-top:28px; color:#9fb3c8; font-size:0.95rem; }
+  code { background:#0f1117; border:1px solid #1c2130; padding:2px 6px; border-radius:6px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>When it’s <strong>8:00 PM Monday</strong> in Brisbane</h1>
+    <p class="lead">This page shows <em>your local time</em> that corresponds to <strong>8:00 PM Monday in Brisbane (Australia/Brisbane)</strong> — for the next upcoming Monday.</p>
+
+    <div class="card" id="results" aria-live="polite">
+      <div class="row">
+        <div class="box">
+          <div class="label">Your local time then</div>
+          <div class="big"><time id="yourLocal"></time></div>
+          <div class="muted" id="yourZone"></div>
+        </div>
+        <div class="box">
+          <div class="label">Reference (Brisbane)</div>
+          <div class="big"><time id="brisLocal"></time></div>
+          <div class="muted">Australia/Brisbane (Mon 8:00 PM)</div>
+        </div>
+        <div class="box">
+          <div class="label">Countdown</div>
+          <div class="big" id="countdown">–</div>
+          <div class="muted" id="untilDate"></div>
+        </div>
+      </div>
+      <div class="btns">
+        <button id="copyBtn" title="Copy this time to clipboard">Copy your local time</button>
+        <button id="shareBtn" title="Share this page">Share</button>
+        <a class="button" id="addCalBtn" href="#" download>Download .ics for next Monday</a>
+      </div>
+    </div>
+
+    <footer>
+      <p>How it works: Queensland doesn’t observe daylight saving; Brisbane is UTC+10 all year. We find the <em>next Monday</em> 20:00 in Brisbane and convert it to your device’s time zone using the built-in <code>Intl</code> APIs. If you travel, your local time will update automatically.</p>
+    </footer>
+  </div>
+
+<script>
+(function(){
+  // Constants
+  const BRISBANE_OFFSET_MIN = 10 * 60; // UTC+10, no DST in Queensland
+  const MONDAY = 1; // 0 Sun, 1 Mon ... using JS Date local weekday when computed in Brisbane offset
+
+  // Helpers
+  const pad = n => String(n).padStart(2,'0');
+
+  // Convert a UTC Date to a "virtual Brisbane local" Date by applying +10h for reading fields
+  function dateInBrisbane(utcDate){
+    return new Date(utcDate.getTime() + BRISBANE_OFFSET_MIN * 60 * 1000);
+  }
+
+  // Find next Monday 20:00 in Brisbane (relative to 'now')
+  function nextMonday20Brisbane(nowUtc){
+    const nowBris = dateInBrisbane(nowUtc);
+    const y = nowBris.getUTCFullYear();
+    const m = nowBris.getUTCMonth() + 1;
+    const d = nowBris.getUTCDate();
+    const wd = nowBris.getUTCDay(); // 0-6 in the Brisbane-shifted frame
+
+    let daysAhead = (MONDAY - wd + 7) % 7;
+
+    // Build candidate for today at 20:00 Brisbane
+    const today20BrisUTC = new Date(Date.UTC(y, m-1, d, 10, 0, 0)); // 20:00 Brisbane is 10:00 UTC
+    if (wd === MONDAY && nowUtc >= today20BrisUTC) {
+      daysAhead = 7;
+    } else if (wd !== MONDAY && daysAhead === 0) {
+      daysAhead = 7;
+    }
+
+    const targetBrisLocalUTC = new Date(Date.UTC(y, m-1, d + daysAhead, 10, 0, 0)); // 20:00 Brisbane -> 10:00 UTC
+    return targetBrisLocalUTC;
+  }
+
+  function fmt(dt, opts={}){
+    const o = Object.assign({
+      hour: 'numeric', minute:'2-digit',
+      weekday:'short', day:'numeric', month:'short', year:'numeric'
+    }, opts);
+    return new Intl.DateTimeFormat(undefined, o).format(dt);
+  }
+
+  function tzName(){
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'your time zone'; }
+    catch(e){ return 'your time zone'; }
+  }
+
+  function update(){
+    const nowUtc = new Date();
+    const targetUtc = nextMonday20Brisbane(nowUtc);
+
+    // Formats
+    const yourStr = fmt(targetUtc, { hour12: false });
+    const brisLocal = new Date(targetUtc.getTime() + 10 * 60 * 60 * 1000);
+    const brisStr = fmt(brisLocal, { hour12: false });
+
+    document.getElementById('yourLocal').textContent = yourStr;
+    document.getElementById('yourZone').textContent = tzName();
+    document.getElementById('brisLocal').textContent = brisStr;
+
+    // Countdown
+    function tick(){
+      const now = new Date();
+      let diff = Math.max(0, targetUtc - now);
+      const sec = Math.floor(diff / 1000) % 60;
+      const min = Math.floor(diff / (1000*60)) % 60;
+      const hr  = Math.floor(diff / (1000*60*60)) % 24;
+      const day = Math.floor(diff / (1000*60*60*24));
+      document.getElementById('countdown').textContent =
+        (day>0? day + 'd ' : '') + pad(hr) + 'h ' + pad(min) + 'm ' + pad(sec) + 's';
+      document.getElementById('untilDate').textContent = 'Until ' + yourStr;
+      requestAnimationFrame(()=>setTimeout(tick, 250));
+    }
+    tick();
+
+    // Copy & Share
+    document.getElementById('copyBtn').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(yourStr + ' (' + tzName() + ')');
+        const b = document.getElementById('copyBtn');
+        const old = b.textContent;
+        b.textContent = 'Copied!';
+        setTimeout(()=> b.textContent = old, 1600);
+      } catch(e){ alert('Copy failed.'); }
+    };
+
+    document.getElementById('shareBtn').onclick = async () => {
+      try {
+        if (navigator.share) {
+          await navigator.share({ title: document.title, url: location.href });
+        } else {
+          await navigator.clipboard.writeText(location.href);
+          alert('Link copied!');
+        }
+      } catch(e){ /* user cancelled */ }
+    };
+
+    // Simple .ics for the *next* Monday only (30-min placeholder)
+    const dtStart = targetUtc.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
+    const dtEnd = new Date(targetUtc.getTime() + 30*60*1000).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
+    const ics =
+`BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//PK Tools//Brisbane Monday 8pm Converter//EN
+BEGIN:VEVENT
+UID:${(Math.random().toString(36).slice(2))}@pk-tools
+DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z')}
+DTSTART:${dtStart}
+DTEND:${dtEnd}
+SUMMARY:When it is 8:00 PM Monday in Brisbane
+DESCRIPTION:This placeholder marks the next time it is 8:00 PM Monday in Brisbane (Australia/Brisbane) converted to your local time.
+END:VEVENT
+END:VCALENDAR`;
+    const blob = new Blob([ics], {type:'text/calendar'});
+    const url = URL.createObjectURL(blob);
+    const a = document.getElementById('addCalBtn');
+    a.href = url;
+    a.download = 'brisbane-monday-8pm-next.ics';
+  }
+
+  update();
+})();
+</script>
+</body>
+</html>
